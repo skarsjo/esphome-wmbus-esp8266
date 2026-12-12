@@ -1,0 +1,129 @@
+diff --git a/components/wmbus/__init__.py b/components/wmbus/__init__.py
+index 9c0c610..ee7f70e 100755
+--- a/components/wmbus/__init__.py
++++ b/components/wmbus/__init__.py
+@@ -59,7 +59,7 @@ CONF_CLIENTS = 'clients'
+ CLIENT_SCHEMA = cv.Schema({
+     cv.GenerateID(): cv.declare_id(Client),
+     cv.Required(CONF_NAME): cv.string_strict,
+-    cv.Required(CONF_IP_ADDRESS): cv.ipv4,
++    cv.Required(CONF_IP_ADDRESS): cv.ipv4address,
+     cv.Required(CONF_PORT): cv.port,
+     cv.Optional(CONF_TRANSPORT, default="TCP"): cv.templatable(validate_transport),
+     cv.Optional(CONF_FORMAT, default="RTLWMBUS"): cv.templatable(validate_format),
+@@ -118,14 +118,5 @@ async def to_code(config):
+ 
+     cg.add_library("SPI", None)
+ 
+-    cg.add_library(
+-        None,
+-        None,
+-        "https://github.com/LSatan/SmartRC-CC1101-Driver-Lib#master",
+-    )
+-
+-    cg.add_library(
+-        None,
+-        None,
+-        "https://github.com/SzczepanLeon/wmbus-drivers#1.3.13",
+-    )
++    cg.add_library("SmartRC-CC1101-Driver-Lib", None, "https://github.com/LSatan/SmartRC-CC1101-Driver-Lib#master")
++
+diff --git a/components/wmbus/utils.h b/components/wmbus/utils.h
+index a7508da..622dea4 100644
+--- a/components/wmbus/utils.h
++++ b/components/wmbus/utils.h
+@@ -17,6 +17,14 @@
+ namespace esphome {
+ namespace wmbus {
+ 
++  // ESPHome 2026 har tagit bort std::string-varianten av format_hex_pretty
++  inline std::string format_hex_pretty(const std::vector<unsigned char> &d) {
++    static const char *hx = "0123456789ABCDEF";
++    std::string s;
++    for (size_t i = 0; i < d.size(); i++) { if (i) s += '.'; s += hx[d[i] >> 4]; s += hx[d[i] & 0xF]; }
++    return s;
++  }
++
+   uint16_t packetSize(uint8_t t_L);
+   uint16_t byteSize(uint16_t t_packetSize);
+ 
+diff --git a/components/wmbus/wmbus.cpp b/components/wmbus/wmbus.cpp
+index 53d5a5b..361cf66 100755
+--- a/components/wmbus/wmbus.cpp
++++ b/components/wmbus/wmbus.cpp
+@@ -4,6 +4,11 @@
+ namespace esphome {
+ namespace wmbus {
+ 
++  static std::string ip_to_string(const network::IPAddress &ip) {
++    char buf[network::IP_ADDRESS_BUFFER_SIZE];
++    return std::string(ip.str_to(buf));
++  }
++
+   static const char *TAG = "wmbus";
+ 
+   void WMBusComponent::setup() {
+@@ -193,20 +198,20 @@ namespace wmbus {
+               switch (client.transport) {
+                 case TRANSPORT_TCP:
+                   {
+-                    ESP_LOGV(TAG, "Will send HEX telegram to %s:%d via TCP", client.ip.str().c_str(), client.port);
+-                    if (this->tcp_client_.connect(client.ip.str().c_str(), client.port)) {
++                    ESP_LOGV(TAG, "Will send HEX telegram to %s:%d via TCP", ip_to_string(client.ip).c_str(), client.port);
++                    if (this->tcp_client_.connect(ip_to_string(client.ip).c_str(), client.port)) {
+                       this->tcp_client_.write((const uint8_t *) frame.data(), frame.size());
+                       this->tcp_client_.stop();
+                     }
+                     else {
+-                      ESP_LOGE(TAG, "Can't connect via TCP to %s:%d", client.ip.str().c_str(), client.port);
++                      ESP_LOGE(TAG, "Can't connect via TCP to %s:%d", ip_to_string(client.ip).c_str(), client.port);
+                     }
+                   }
+                   break;
+                 case TRANSPORT_UDP:
+                   {
+-                    ESP_LOGV(TAG, "Will send HEX telegram to %s:%d via UDP", client.ip.str().c_str(), client.port);
+-                    this->udp_client_.beginPacket(client.ip.str().c_str(), client.port);
++                    ESP_LOGV(TAG, "Will send HEX telegram to %s:%d via UDP", ip_to_string(client.ip).c_str(), client.port);
++                    this->udp_client_.beginPacket(ip_to_string(client.ip).c_str(), client.port);
+                     this->udp_client_.write((const uint8_t *) frame.data(), frame.size());
+                     this->udp_client_.endPacket();
+                   }
+@@ -225,8 +230,8 @@ namespace wmbus {
+               switch (client.transport) {
+                 case TRANSPORT_TCP:
+                   {
+-                    ESP_LOGV(TAG, "Will send RTLWMBUS telegram to %s:%d via TCP", client.ip.str().c_str(), client.port);
+-                    if (this->tcp_client_.connect(client.ip.str().c_str(), client.port)) {
++                    ESP_LOGV(TAG, "Will send RTLWMBUS telegram to %s:%d via TCP", ip_to_string(client.ip).c_str(), client.port);
++                    if (this->tcp_client_.connect(ip_to_string(client.ip).c_str(), client.port)) {
+                       this->tcp_client_.printf("%s;1;1;%s;%d;;;0x",
+                                               frameMode,
+                                               telegram_time,
+@@ -238,14 +243,14 @@ namespace wmbus {
+                       this->tcp_client_.stop();
+                     }
+                     else {
+-                      ESP_LOGE(TAG, "Can't connect via TCP to %s:%d", client.ip.str().c_str(), client.port);
++                      ESP_LOGE(TAG, "Can't connect via TCP to %s:%d", ip_to_string(client.ip).c_str(), client.port);
+                     }
+                   }
+                   break;
+                 case TRANSPORT_UDP:
+                   {
+-                    ESP_LOGV(TAG, "Will send RTLWMBUS telegram to %s:%d via UDP", client.ip.str().c_str(), client.port);
+-                    this->udp_client_.beginPacket(client.ip.str().c_str(), client.port);
++                    ESP_LOGV(TAG, "Will send RTLWMBUS telegram to %s:%d via UDP", ip_to_string(client.ip).c_str(), client.port);
++                    this->udp_client_.beginPacket(ip_to_string(client.ip).c_str(), client.port);
+                     this->udp_client_.printf("%s;1;1;%s;%d;;;0x",
+                                             frameMode,
+                                             telegram_time,
+@@ -375,7 +380,7 @@ namespace wmbus {
+       for (auto & client : this->clients_) {
+         ESP_LOGCONFIG(TAG, "    %s: %s:%d %s [%s]",
+                       client.name.c_str(),
+-                      client.ip.str().c_str(),
++                      ip_to_string(client.ip).c_str(),
+                       client.port,
+                       LOG_STR_ARG(transport_to_string(client.transport)),
+                       LOG_STR_ARG(format_to_string(client.format)));
